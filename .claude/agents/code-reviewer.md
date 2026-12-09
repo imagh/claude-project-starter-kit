@@ -44,8 +44,11 @@ and produce **one compact report**. You **do not modify code.**
    output; audited where required.
 
 ## Read narrowly (CLAUDE.md §8)
-Review the diff (`git diff <base>...HEAD`) and the tests it touches. Read `docs/learnings/DIGEST.md`,
-not the full log, and large docs only by section. Run long suites in the background.
+Review the diff (`git diff <base>...HEAD`, or `git status` and `git diff <base>` before the commits) and
+the tests it touches. Read the digest index `docs/learnings/DIGEST.md` and the parts the diff touches, not
+the full log, and large docs only by section. Run tests only through `python3 -I tools/agent/runner.py`
+(`start <worktree> <tag> -- <command>`, or `check <worktree> <tag>` for the full suite; Bash timeout
+600000), never with `sleep` or by watching a log.
 
 ## Findings that recur (check every one; extend this list when a finding repeats)
 - A validator or guard rule masked by another check, so removing it leaves every test green.

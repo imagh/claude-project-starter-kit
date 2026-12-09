@@ -1,8 +1,8 @@
 # Local quality gates (CLAUDE.md §9). Install once, per clone:
 #   pre-commit install && pre-commit install --hook-type pre-push
 #
-# SETUP: pin `rev`s to current versions, and replace the two {{...}} `local` hooks with the
-# project's real lint/format and test commands. Keep the secret scan and private-key hooks —
+# SETUP: pin `rev`s to current versions, replace the {{...}} lint hook with the project's real
+# lint/format command, and set `full_check` in tools/agent/runner.json (the push hook runs it). Keep the secret scan and private-key hooks —
 # they enforce Rule C and must not be removed.
 
 repos:
@@ -33,18 +33,20 @@ repos:
         types: [text]
         stages: [pre-commit]
 
-      # Full test suite on PUSH (with the coverage floor from CLAUDE.md §4).
+      # Full test suite on PUSH (with the coverage floor from CLAUDE.md §4): `full_check` in
+      # tools/agent/runner.json, e.g. `pytest --cov --cov-fail-under={{COVERAGE_FLOOR}}`. Skipped only when
+      # tools/agent/runner.py saw the same full suite pass on exactly the tree being pushed.
       - id: tests
         name: test suite ({{TEST_FRAMEWORK}})
-        entry: {{TEST_FRAMEWORK}}      # SETUP: e.g. `pytest --cov --cov-fail-under={{COVERAGE_FLOOR}}`
+        entry: python3 -I tools/agent/runner.py prepush
         language: system
         pass_filenames: false
         always_run: true
         stages: [pre-push]
 
-      # The agent usage guard's own tests (tools/agent; Python standard library only).
+      # The agent tools' own tests (tools/agent; Python standard library only).
       - id: tests-agent-guard
-        name: tools/agent guard unit tests
+        name: tools/agent unit tests
         entry: python3 -I -m unittest discover -s tools/agent
         language: system
         pass_filenames: false
