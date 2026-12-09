@@ -23,7 +23,11 @@
       "Bash(gh pr merge:*)",
       "Bash(git add -f:*)",
       "Bash(git commit --no-verify:*)",
-      "Bash(git push --no-verify:*)"
+      "Bash(git push --no-verify:*)",
+      "Edit(//tmp/agent-runs/check-passed/**)",
+      "Write(//tmp/agent-runs/check-passed/**)",
+      "Edit(//private/tmp/agent-runs/check-passed/**)",
+      "Write(//private/tmp/agent-runs/check-passed/**)"
     ]
   },
   "hooks": {
