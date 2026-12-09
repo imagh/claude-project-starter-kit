@@ -12,9 +12,9 @@ the two subagents (do not implement or review yourself):
    the resulting diff, and surface its compact report to the user.
 
 Per CLAUDE.md §8, the developer and reviewer run on the model and effort of the work's tier (the
-plan's PR table names it; T1 `sonnet`/`medium`, T2 `sonnet`/`xhigh` with an `inherit` reviewer,
-T3 `inherit` for both); a user's explicit model choice wins, and you escalate the developer to
-`inherit` if it misses the same review item twice — say so if you do. Do not commit, push, or
+plan's PR table names it; developer: T1 `sonnet`/`medium`, T2 and T3 `sonnet`/`xhigh`; reviewer: a fresh
+`code-reviewer` on `opus` for T3, otherwise Sonnet); a user's explicit model choice wins, and you escalate
+the developer to `opus` if it misses the same review item twice — say so if you do. Do not commit, push, or
 merge unless the user asks; keep commits small and single-purpose (§6). To run a whole PR and end
 the session after it, use `/orchestrate-pr`.
 

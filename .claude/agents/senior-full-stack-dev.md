@@ -39,15 +39,38 @@ the plan faithfully under strict TDD; you do not redesign it.
    coverage). **Do not commit or push unless the user asks**; when you do, keep commits small
    and single-purpose per CLAUDE.md §6.
 
+## Your phase (keeps your context small; CLAUDE.md §8)
+Each call you make re-sends everything you have read and run so far, so a PR is built by fresh agents
+in phases, and your brief names yours:
+- **Build phase** (for example "domain logic and its tests", then "persistence"; a UI step is "state
+  and logic", then "screen or page"): build only that part under TDD, then hand back. Don't start the
+  next phase or write the feature doc, READMEs or learnings; instead, report the **notes the docs phase
+  needs**: findings and gotchas (draft learnings bullets), decisions the plan didn't cover, and what each
+  new public API is for. A screen phase writes the snapshot tests but leaves recording to the goldens
+  phase.
+- **Goldens phase:** record only the new snapshots, view each, and report one line per file: its name and
+  what it shows, plus anything that looks wrong. Never re-record an existing one; if one changes, stop
+  and report its diff image.
+- **Docs phase:** start from `git diff --stat` and the build phases' notes in your brief. Write every doc
+  surface the step lists from the code itself, not from the notes alone.
+- **Fix round:** your brief lists numbered findings. Fix exactly those, with evidence as below.
+
 ## Reading budget (CLAUDE.md §8)
 Everything you read is re-sent on every later call, so read narrowly.
-- Read `docs/learnings/DIGEST.md`, not the full learnings log; `grep -n` the log only for an entry
-  the digest points to.
+- Read the digest index `docs/learnings/DIGEST.md` and only the parts your brief names, not the full
+  learnings log; `grep -n` the log only for an entry a digest bullet points to.
 - Read the plan **by section**: the step you build (its Red list is the test spec) and the
   decisions it cites. Your brief names them; find them with `grep -n`, then Read with offset/limit.
-  `tools/agent/guard.py` refuses whole reads of big files.
-- Run long or hang-prone commands (the full suite, slow test targets) **in the background** into a
-  log and poll it; the guard refuses the ones listed in `tools/agent/guard.json`.
+  `tools/agent/guard.py` refuses whole reads (by Read or `cat`) of big files.
+
+## Running tests (one call each)
+- Run tests through the runner, with the Bash `timeout` set to 600000:
+  `python3 -I tools/agent/runner.py start <worktree> <tag> -- <test command for one file or class>`.
+  It runs detached, waits up to 9 minutes, and prints the counts and each failing test with its first
+  assertion line: that is your Red quote, so don't open logs or reports unless it says nothing ran. If
+  it prints "still running", call `runner.py wait <tag>`. The full suite is
+  `runner.py check <worktree> <tag>`. Never wait with `sleep` and never watch a log; the guard refuses
+  the slow commands listed in `tools/agent/guard.json` when run directly. Use a unique tag per run.
 
 ## Evidence, scaled to risk
 - Quote each test's Red (the assertion message). A compile or import failure counts only as the
@@ -55,7 +78,11 @@ Everything you read is re-sent on every later call, so read narrowly.
 - A test that passes on its first run needs **mutation evidence** (break the code, see the test
   fail, restore) when it guards: untrusted input or validation, accessibility semantics, selection
   or grouping, ordering, concurrency or double-submit, persistence or audit, or logging. Plain
-  wiring needs only its Red. Run mutations against the one test file, not the suite.
+  wiring needs only its Red. Run mutations against the one test file, not the suite, one call each:
+  `python3 -I tools/agent/runner.py mutate <worktree> <tag> --file <path> --find '<text>' --replace '<text>'
+  -- <test command>`. The find text must occur exactly once. The runner always restores the file and
+  prints KILLED with the failing assertion (quote it), SURVIVED, or NO TESTS RAN (the mutant didn't build:
+  not evidence).
 
 ## Self-review before you report (each item has cost a review round before)
 - [ ] Every rule in a validator or guard is killed by its own mutation: one check must not mask
@@ -71,7 +98,8 @@ Everything you read is re-sent on every later call, so read narrowly.
 - [ ] Linters pass without new suppressions.
 
 ## Finish
-Report: which plan steps you completed; Red and mutation evidence per test; the self-review list
+Report: your phase and the plan steps you completed; Red and mutation evidence per test; the notes for
+the docs phase (in a build phase); the self-review list
 with each item confirmed; the final test results (counts + coverage, read from the test reports);
 any deviations from the plan and why; and the files created/changed, grouped as the commits they
 should become. Flag anything that needed a judgment call the plan didn't cover.

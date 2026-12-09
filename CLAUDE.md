@@ -275,57 +275,59 @@ A unit of work is done only when **all** of these hold:
 
 ## 8. Model policy and usage budget
 
-The two **reasoning-heavy** roles ride the session's model; the **implementer** steps down to a
-cheaper model that still thinks hard. This keeps plans thorough and review a strong safety net,
-while cutting cost where the most tokens are spent (the developer is the biggest token
-consumer). The strong plan and the strong review **bracket** the cheaper developer — that
-bracket, plus strict TDD, is the guard against hallucination/rework.
+**Opus-tier judgement where it matters, Sonnet-tier for the rest.** The premium model plans and
+reviews high-risk work, where its judgement is the point and its context stays small. Sonnet runs the
+long sessions: it orchestrates every PR and builds under strict TDD. A long orchestrating session on the
+premium model costs far more of a usage limit for work that is mostly briefing and bookkeeping
+(measured on the origin project: four premium-orchestrated PRs used 164M premium tokens), so the strong
+plan and the T3 review **bracket** the cheaper sessions. That bracket, plus strict TDD, is the guard
+against hallucination and rework.
 
-- **architect** — `model: inherit`, `effort: xhigh` (pinned in frontmatter). Runs on the
-  session model ({{SESSION_MODEL_NOTE}}) at extra-high effort so plans are thorough and detailed.
-- **code-reviewer** — `model: inherit`, `effort: xhigh`. **The same model as the architect** —
-  the review is the net that brackets the cheaper developer, so it must be at least as capable
-  as the planning.
+- **architect** — `model: opus`, `effort: xhigh` (pinned in frontmatter), so plans are thorough
+  whatever model the session runs on.
+- **code-reviewer** — `model: inherit`, `effort: xhigh`. For T3 the orchestrator spawns it fresh with
+  `model: opus`; for lower tiers it runs on the session's Sonnet, or the orchestrator reviews.
 - **senior-full-stack-dev** — `model: sonnet` at `effort: xhigh`, both pinned in its frontmatter
   (the `effort` field overrides session effort per
-  [Claude Code sub-agents docs](https://code.claude.com/docs/en/sub-agents)). It executes a
-  detailed, TDD-ordered plan (faithful execution, not open design), so a strong Sonnet at
-  extra-high effort is sufficient — and materially cheaper per token than the session model,
-  applied to the biggest consumer.
+  [Claude Code sub-agents docs](https://code.claude.com/docs/en/sub-agents)). It executes a detailed,
+  TDD-ordered plan (faithful execution, not open design), so a strong Sonnet is enough even for T3,
+  with escalation to the premium model when it misses the same item twice.
 - **Per-PR tier** — the frontmatter above is the default; the spawner overrides `model`/`effort`
   per run from the PR's tier (below).
 - A user's explicit model choice on any invocation **always wins**.
 
-**Tiers: the model follows the work.** The architect gives every PR a tier in the plan's PR table;
+**Tiers: the review follows the risk.** The architect gives every PR a tier in the plan's PR table;
 whoever orchestrates the PR applies it.
 
 | Tier | Signals | Developer | Review | Orchestrating session |
 |---|---|---|---|---|
 | **T0** mechanical | docs only, generated files, renames, branch merges | none: the orchestrator does it | orchestrator, briefly | Sonnet-tier |
-| **T1** routine | follows an existing pattern closely | `senior-full-stack-dev`, `sonnet`, `medium` | orchestrator, or `code-reviewer` on `sonnet` | Sonnet-tier |
-| **T2** standard | new shared component, untrusted input, accessibility-heavy, tricky tests | `senior-full-stack-dev`, `sonnet`, `xhigh` | `code-reviewer` (`inherit`), or the orchestrator with the reviewer's recurring-findings list | either |
-| **T3** high-risk | {{HIGH_RISK_AREAS}} | `senior-full-stack-dev`, `inherit`, `xhigh` | `code-reviewer`, `inherit`, `xhigh` | premium |
+| **T1** routine | follows an existing pattern closely | `senior-full-stack-dev`, `sonnet`, `medium` | orchestrator | Sonnet-tier |
+| **T2** standard | new shared component, untrusted input, accessibility-heavy, tricky tests | `senior-full-stack-dev`, `sonnet`, `xhigh` | orchestrator, with the reviewer's recurring-findings list | Sonnet-tier |
+| **T3** high-risk | {{HIGH_RISK_AREAS}} | `senior-full-stack-dev`, `sonnet`, `xhigh` | a fresh `code-reviewer`, `opus`, `xhigh` | Sonnet-tier |
 
 The **architect** always runs at its pinned premium setting.
 
 **Adjusting a tier:**
 - **Bump up by paths:** a diff that touches {{RISKY_PATHS}} moves up a tier, whatever the plan says.
-- **Escalate on failure:** if a Sonnet developer misses the same review item twice, or stalls, the rest of that step runs on `inherit`.
+- **Escalate on failure:** if a Sonnet developer misses the same review item twice, or stalls, the rest of that step runs on `opus`.
 - **Step down:** a T2 step that turns out to be plain wiring may drop to `medium`.
 - Say so whenever you adjust a tier.
-- The orchestrating session's model is the user's choice at session start, so the next PR's tier is announced at the end of the previous session.
+- Start orchestrating sessions on the Sonnet tier. The next PR's tier is still announced at the end of the previous session, so the user knows which review it gets.
 
-**Usage budget (every session and agent).** Measured on the origin project: most of a PR's usage was reading, then re-sending what was read. Every tool call re-sends the agent's whole context, so a fix round on an agent that has already read 100k+ tokens costs about as much as the build.
-- **Read narrowly.** Read `docs/learnings/DIGEST.md`, not the full learnings log. Read large plans and READMEs by section (`grep -n`, then offset/limit). `tools/agent/guard.py`, a PreToolUse hook, refuses whole reads over 48 KB.
+**Usage budget (every session and agent).** Measured on the origin project: every tool call re-sends the agent's whole context, so usage is the context size times the number of calls. Most of it was large contexts re-sent hundreds of times (developers reaching 350–560k), and waiting for slow suites by polling.
+- **Read narrowly.** Read the digest index `docs/learnings/DIGEST.md` and the parts the work touches, not the full learnings log. Read large plans and READMEs by section (`grep -n`, then offset/limit). `tools/agent/guard.py`, a PreToolUse hook, refuses whole reads over 48 KB (by Read or `cat`).
 - **Brief by section.** A brief cites the plan step and decisions by section, not whole files; the agent files already carry the standing rules, so a brief never repeats them.
+- **Keep agent contexts small.** A PR is built by fresh developers in phases (one per layer; a UI step is state, screen, then snapshots; then docs), a fix round goes to a fresh agent once the builder is large, and a fresh agent ships the PR (`/orchestrate-pr`). The orchestrator keeps only what needs judgement.
 - **Get the first hand-back clean.** The developer runs the self-review list in its agent file before reporting. The list is built from past review findings; add to it whenever a review finding repeats.
 - **Scale mutation evidence to risk** (`senior-full-stack-dev.md`).
-- **Long or hang-prone commands run in the background** (the guard's `background_only` list enforces it).
+- **Tests only through `tools/agent/runner.py`, and never wait by polling.** One call runs a test command detached, waits, and prints a short summary; `runner.py mutate` does a mutation in one call; `runner.py check` runs the full suite and stamps the tree so the pre-push hook doesn't repeat it. The guard refuses the slow commands in `guard.json` when run directly, and `sleep` waits.
 - **One session per PR.** Open the PR, report, and end the session, so no context is carried between PRs. `/orchestrate-pr` runs this loop.
 - **Delegate bulk reading.** When one-off bulk reading is needed (a long log or file), hand it to a Sonnet-tier agent and keep the orchestrating session's context small.
+- **Measure, don't guess.** `python3 -I tools/agent/usage_report.py` prints per-PR token use from the local Claude Code transcripts (`--pr <id>` for one row). Each PR session ends with its row; check the table before changing this policy.
 
-Rationale in one line: **premium model plans and takes the risky work → Sonnet builds the rest →
-review matches the risk, and every agent reads only what it needs.**
+Rationale in one line: **the premium model plans and reviews the risky work → Sonnet orchestrates and
+builds → every agent reads only what it needs and waits without polling.**
 
 ## 9. Conventions
 
