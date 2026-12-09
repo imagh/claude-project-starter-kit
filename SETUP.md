@@ -51,12 +51,14 @@ defaults, don't interrogate). Everything here maps to a placeholder in Step 2.
   domain demands (e.g. for fintech: risk limits & audit trails; for healthcare: PII handling).
   If none, say so and you'll trim that rule (see Step 3).
 - **Review/merge humans** — who approves and merges PRs.
-- **Model policy and tiers** — keep the default (a tier per PR: Sonnet builds routine and standard
-  work, the premium model plans, reviews standard work and builds high-risk work) unless the user
-  wants a change. Ask which kinds of work are **high-risk** (T3) and which **paths** bump a PR up
-  a tier (default: auth, payments, schema migrations, crypto, concurrency).
-- **Slow or hang-prone commands** — what must run in the background (default: the full test
-  suite); this fills the usage guard's `background_only` list (Step 4).
+- **Model policy and tiers** — keep the default (a tier per PR: the premium model plans and reviews
+  high-risk work; Sonnet orchestrates every PR and builds, escalating to the premium model on a
+  repeated miss) unless the user wants a change. Ask which kinds of work are **high-risk** (T3) and
+  which **paths** bump a PR up a tier (default: auth, payments, schema migrations, crypto,
+  concurrency).
+- **Test commands for the runner** (Step 4) — the full-suite command, how to run one test file or
+  class, where JUnit XML reports land (if the test tool can write them), any output that means a run
+  has hung, and which commands are slow enough that agents must run them through the runner.
 
 ## Step 1.5 — Greenfield vs. existing project (adapt, don't impose)
 
@@ -153,7 +155,6 @@ Replace across `CLAUDE.md`, the three agent files, and `docs/learnings/` (`READM
 | `{{MODULE_EXAMPLES}}` | Domain module names | `ingestion, intelligence, execution` |
 | `{{DOMAIN_SAFETY_RULE}}` | The domain's hardcoded invariants (§3) — or remove per Step 3 | `risk controls & 5-yr audit` |
 | `{{REVIEW_HUMANS}}` | Who reviews/merges PRs | `Akash / Tandrima` |
-| `{{SESSION_MODEL_NOTE}}` | Premium model the session runs (or leave "the session model") | `Opus-tier` |
 | `{{HIGH_RISK_AREAS}}` | Kinds of work that are T3 (§8 tier table): the developer and reviewer run on the premium model | `auth, payments, schema migrations, concurrency, crypto` |
 | `{{RISKY_PATHS}}` | Paths whose change bumps a PR up a tier (§8) | `` `src/auth/`, `migrations/`, the deploy config `` |
 
@@ -175,21 +176,32 @@ Everything else in the constitution is universal — keep it.
    `settings.json`; keep the deny entries. Adjust the protected globs to the repo's real secret
    locations.
 2. **Pre-commit** — the `.pre-commit-config.yaml` template runs a secret scan + lint/format on
-   commit and the test suite on push. Replace the placeholder lint/test hooks with the project's
-   real tools, then: `pre-commit install && pre-commit install --hook-type pre-push`.
+   commit and the full suite on push (`runner.py prepush`, which runs `full_check` unless the runner
+   already saw it pass on exactly the pushed tree). Replace the placeholder lint hook with the
+   project's real tool, then: `pre-commit install && pre-commit install --hook-type pre-push`.
 3. **PR template** — `.github/pull_request_template.md` mirrors the constitution's checklist.
 4. **Branch protection** (optional, GitHub) — require ≥1 approving review on the default branch
    so the "humans merge, not agents" rule is enforced server-side too. Note it in the repo's
    own README.
-5. **Usage guard** (`tools/agent/`, CLAUDE.md §8). `settings.json` wires `tools/agent/guard.py`
-   as a PreToolUse hook for `Read` and `Bash`. It needs `python3` (3.9+) on the PATH.
-   - Fill `background_only` in `tools/agent/guard.json` with regexes for the project's slow or
-     hang-prone commands, which then must run in the background. Examples: the full test suite,
-     an end-to-end suite, a slow build.
-   - Ask the user: "Which commands take more than a minute or can hang?" The default is the
-     full-suite command from `{{TEST_FRAMEWORK}}`.
-   - Leave the list empty to enforce only the big-file rule. Keep the guard's own tests in the
-     pre-push hooks.
+5. **Usage guard and runner** (`tools/agent/`, CLAUDE.md §8). `settings.json` wires
+   `tools/agent/guard.py` as a PreToolUse hook for `Read` and `Bash`. Everything needs `python3`
+   (3.9+) and `git` on the PATH.
+   - **`tools/agent/runner.json`:**
+     - `full_check`: the full-suite command as a list, e.g. `["pytest", "-q"]` or
+       `["npm", "test"]`. The pre-push hook runs it, so it must not be empty.
+     - `junit_globs`: where JUnit XML reports land, relative to the repo root, e.g.
+       `["reports/junit.xml"]` with `pytest --junitxml=reports/junit.xml`, or
+       `["*/build/test-results/*/TEST-*.xml"]` for Gradle. With them, the runner prints counts and each
+       failing assertion and can tell a killed mutant from a broken build. Without them, it prints the
+       exit code and the output's last lines.
+     - `stampable_args`: extra arguments that don't narrow the suite (e.g. a no-cache flag).
+     - `hang_marker`: text in the output that means a run has hung (the runner kills it and reruns), or
+       `""`.
+   - **`tools/agent/guard.json` `runner_only`:** regexes for slow test commands that agents must run
+     through the runner, e.g. `"\\bpytest\\b"` or `"\\bnpm (run )?test\\b"`. Ask the user: "Which
+     test commands take more than a few seconds?" Leave it empty to enforce only the read, `cat`,
+     `sleep` and stamp rules.
+   - Keep the agent tools' tests in the pre-push hooks.
 6. **Create the doc dirs** referenced by the constitution's taxonomy (§5): `docs/plans/` (keep
    `_TEMPLATE.md`), `docs/features/`, `docs/architecture/` (with `code-structure.md`),
    `docs/learnings/` (with `README.md` and `DIGEST.md`), plus `docs/product/` (the spec/PRD, if any) and
@@ -203,14 +215,16 @@ Everything else in the constitution is universal — keep it.
 - **No setup comments left:** `grep -rn "SETUP:" CLAUDE.md .claude/ docs/ .github/` returns
   nothing.
 - **Agents load:** the three agents appear in Claude Code's agent list with the right
-  `model`/`effort` (architect & code-reviewer `inherit`/`xhigh`; senior-full-stack-dev
-  `sonnet`/`xhigh`).
+  `model`/`effort` (architect `opus`/`xhigh`; code-reviewer `inherit`/`xhigh`;
+  senior-full-stack-dev `sonnet`/`xhigh`).
 - **Commands load:** `/architect`, `/dev`, `/review-changes` and `/orchestrate-pr` appear in the
   slash-command list (they come from `.claude/commands/`, not from the agents).
 - **The guard works:** `python3 -I -m unittest discover -s tools/agent` passes, and
   `echo '{"tool_name":"Read","tool_input":{"file_path":"<a file over 48 KB>"}}' | python3 -I tools/agent/guard.py`
-  exits 2 with a reason. If `background_only` is filled, a listed command in the foreground
-  exits 2 as well.
+  exits 2 with a reason. If `runner_only` is filled, a listed command run directly exits 2 as well.
+- **The runner works:** `python3 -I tools/agent/runner.py start . setup-1 -- <one fast test command>`
+  prints the counts (or the tail) in one call, and `python3 -I tools/agent/runner.py check . setup-2`
+  runs the full suite. `python3 -I tools/agent/usage_report.py` prints a table once a session has run.
 - **Smoke test the loop:** run `/architect` on a tiny first task and confirm it writes a plan to
   `docs/plans/` following `_TEMPLATE.md` (including the PR-breakdown section).
 

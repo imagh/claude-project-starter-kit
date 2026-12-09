@@ -1,7 +1,10 @@
 # Claude Project Starter Kit
 
-**Version 1.1.0**: adds the usage budget, per-PR model tiers, `/orchestrate-pr`, the learnings
-digest and the usage guard hook. See *Usage budget and model tiers* below.
+**Version 1.2.0**: adds the one-call test runner (`tools/agent/runner.py`), the per-PR usage report,
+phased builds with fresh agents, a Sonnet-tier orchestrator with a premium reviewer for high-risk PRs,
+and a digest split into topic parts. Version 1.1.0 added the usage budget, per-PR model tiers,
+`/orchestrate-pr`, the learnings digest and the usage guard hook. See *Usage budget and model tiers*
+below.
 
 A portable, opinionated setup that gives **any repo** a rigorous engineering workflow that
 Claude Code (and humans) follow automatically — a **development constitution** plus three
@@ -26,8 +29,8 @@ wires up the guardrails.
   - **Small, atomic commits & small, incremental PRs**, with a base-feature-branch model for
     larger work.
   - **A cost-aware model policy with per-PR tiers**: the plan gives each PR a tier (T0
-    mechanical to T3 high-risk), which picks the developer's and reviewer's model and effort
-    and the model to start the session on.
+    mechanical to T3 high-risk), which picks the developers' effort and the review. The premium
+    model plans and reviews high-risk work; Sonnet orchestrates and builds.
   - **A usage budget**:
     - agents read narrowly, using a learnings digest and docs read by section;
     - developers self-review against past findings before handing back;
@@ -41,10 +44,16 @@ wires up the guardrails.
   - a PR template;
   - a `.claude/settings.json` guardrail set (deny secret/protected paths; block agent merges);
   - a pre-commit config template.
-- **A usage guard** (`tools/agent/guard.py`, a tested PreToolUse hook). It refuses whole reads of
-  big files, and foreground runs of the commands you list as slow or hang-prone.
-- **`/orchestrate-pr`**: runs one PR end to end. It delegates the build at the PR's tier,
-  reviews the result, verifies, opens the PR, and ends the session.
+- **Agent tooling** (`tools/agent/`, tested, Python standard library only):
+  - `guard.py`, a PreToolUse hook: refuses whole reads (or `cat`s) of big files, slow test commands
+    run outside the runner, waiting with `sleep`, and hand-written check stamps;
+  - `runner.py`: one call runs a test command detached, waits, and prints the counts and failing
+    assertions; one call does a mutation and always restores the file; a passing full suite stamps the
+    tree so the pre-push hook doesn't run it again;
+  - `usage_report.py`: per-PR token use from the local Claude Code transcripts.
+- **`/orchestrate-pr`**: runs one PR end to end. It builds in phases with fresh developers at the PR's
+  tier, reviews the result (a fresh premium reviewer for T3), verifies, hands the commits, push and PR
+  to a fresh ship agent, reports the PR's usage, and ends the session.
 
 ## Usage / setup
 
@@ -94,9 +103,9 @@ CLAUDE.md                          # the development constitution (templatized)
 SETUP.md                           # instantiation guide + placeholder reference + init interview
 .claude/
   agents/
-    architect.md                   # plans (model: inherit, effort: xhigh)
+    architect.md                   # plans (model: opus, effort: xhigh)
     senior-full-stack-dev.md       # implements under TDD (model: sonnet, effort: xhigh)
-    code-reviewer.md               # reviews the diff + the constitution (model: inherit, effort: xhigh)
+    code-reviewer.md               # reviews the diff + the constitution (model: inherit; opus for T3)
   commands/                        # slash commands that invoke the agents (agents alone don't make one)
     architect.md                   # /architect      → forks to the architect subagent
     dev.md                         # /dev            → runs senior-full-stack-dev, then auto code-reviewer
@@ -106,9 +115,13 @@ SETUP.md                           # instantiation guide + placeholder reference
 docs/
   plans/_TEMPLATE.md               # dated per-task plan template (incl. incremental PR breakdown + tiers)
   learnings/README.md              # the learnings log
-  learnings/DIGEST.md              # the standing rules agents read instead of the log
+  learnings/DIGEST.md              # the standing rules agents read instead of the log (an index once split)
 tools/
-  agent/guard.py, guard.json       # PreToolUse usage guard + its config (tested: test_guard.py)
+  agent/guard.py, guard.json       # PreToolUse usage guard + its config
+  agent/runner.py, runner.json     # one-call test runs, mutations, the pre-push suite + its config
+  agent/check-commits.sh           # the full suite on each commit of a PR
+  agent/usage_report.py            # per-PR token use from the local transcripts
+  agent/test_*.py                  # their tests
 .github/
   pull_request_template.md         # PR checklist mirroring the constitution
 .pre-commit-config.yaml            # local gates: secret scan + lint/format (commit), tests + guard tests (push)
@@ -142,6 +155,23 @@ What the kit does about it:
 - **Tiers.** The architect tiers each PR (T0–T3), and the tier picks the models. A diff touching
   risky paths bumps a tier; a Sonnet developer that misses the same item twice is escalated.
 - **One session per PR** (`/orchestrate-pr`), so no context is carried between PRs.
+
+Version 1.2.0 came from measuring the next two slices of the same project with `usage_report.py`:
+- **Usage is context size times calls.** Developers reached 350–560k of context over 200–400 calls, and
+  sessions waited for a 7-minute suite with 15–60 polls, each re-sending everything.
+- **What changed:**
+  - tests run through the runner, one call per run or mutation, with no polling;
+  - each PR is built by fresh agents in phases (per layer; a UI step as state, screen, then snapshots;
+    then docs);
+  - fix rounds go to a fresh agent once the builder is large;
+  - a fresh agent ships the PR;
+  - the orchestrator runs on the Sonnet tier, with a fresh premium reviewer only for T3;
+  - the digest is split so agents read only the parts their work touches.
+- **Result on the origin project:** 37.6M tokens per PR before, 22.1M after (−41%), with polls from
+  11–44 per PR to 0–7. UI PRs and the orchestrator were the next targets, which the Sonnet orchestrator
+  and the ship agent address.
+- **Faster PRs spend the saving.** Usage per day stayed about the same because more PRs fit in a day.
+  A weekly limit caps PRs per week, so per-PR cost is the lever.
 
 ## Design notes
 
